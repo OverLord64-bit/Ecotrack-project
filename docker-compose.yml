@@ -1,9 +1,10 @@
 # One command starts everything:  docker compose up --build
 #
-#   frontend (3000)      collection-service (gRPC 9090)      municipal-service (SOAP 8083)
-#   db: collections, municipal (one database each; the init script also provisions `reports` for report-service)
+#   frontend (3000) -> api-gateway (8080) -> report-service (8081) -> collection-service (gRPC 9090)
+#                                                                  \-> municipal-service (SOAP 8083)
+#   db: reports, collections, municipal (one database each, created by db/init)
 #
-# frontend's /api calls are answered with 503 by nginx until they are added.
+# The frontend's nginx proxies /api to api-gateway.
 # Services find each other by Docker Compose DNS name (collection-service, municipal-service, ...).
 # All configuration is injected through environment variables; the values below are local-demo defaults.
 
@@ -71,9 +72,57 @@ services:
       test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
       <<: *java-healthcheck
 
+  report-service:
+    build:
+      context: .
+      dockerfile: report-service/Dockerfile
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reports
+      SPRING_DATASOURCE_USERNAME: reports
+      SPRING_DATASOURCE_PASSWORD: ${REPORTS_DB_PASSWORD:-change-me-reports}
+      COLLECTION_GRPC_HOST: collection-service
+      COLLECTION_GRPC_PORT: "9090"
+      MUNICIPAL_SOAP_URI: http://municipal-service:8083/ws
+      PHOTO_DIR: /data/photos
+    volumes:
+      - photos:/data/photos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      collection-service:
+        condition: service_healthy
+      municipal-service:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    networks: [ecotrack-net]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      <<: *java-healthcheck
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    environment:
+      REPORT_SERVICE_URL: http://report-service:8081
+      FRONTEND_ORIGIN: http://localhost:${FRONTEND_PORT:-3000}
+    depends_on:
+      report-service:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    networks: [ecotrack-net]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      <<: *java-healthcheck
+
   frontend:
     build:
       context: ./frontend
+    depends_on:
+      api-gateway:
+        condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     networks: [ecotrack-net]
@@ -91,3 +140,4 @@ networks:
 
 volumes:
   pgdata:
+  photos:
