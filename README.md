@@ -84,10 +84,10 @@ Tick a box when the task works and is merged to `main`. Rows ticked below were v
 | [x] | B | B5 multi-stage Dockerfiles |
 | [x] | B | B6 compose: network, volume, healthchecks, `service_healthy`, `.env.example` |
 | [x] | B | B7 gRPC and SOAP unit and integration tests |
-| [x] | B | FB1-FB2 agent dashboard, validation triggers planning |
-| [x] | B | FB3-FB4 live collection status (SSE), municipal record status |
+| [ ] | B | FB1-FB2 agent dashboard, validation triggers planning |
+| [ ] | B | FB3-FB4 live collection status (SSE), municipal record status |
 | [x] | B | FB5 frontend Dockerfile (build then nginx) in compose |
-| [ ] | both | CI green on a pull request (B8) |
+| [x] | both | CI green on a pull request (B8) |
 | [x] | both | Repo, branch protection, CODEOWNERS handles filled in, topic sheet submitted to the teacher |
 | [ ] | both | Report PDF (8-12 pages), defense rehearsed, each member can explain every service |
 | [ ] | both | `scripts/smoke-test.sh` and `scripts/failure-demo.sh` pass on a fresh clone |
