@@ -16,6 +16,13 @@ spring:
         response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:30s}
 
       routes:
+        # SSE stream: long-lived response, so the global response-timeout is disabled for this route (-1)
+        - id: report-service-events
+          uri: ${REPORT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/events
+          metadata:
+            response-timeout: -1
         - id: report-service
           uri: ${REPORT_SERVICE_URL:http://localhost:8081}
           predicates:
