@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [collection-service, municipal-service, frontend]
+        service: [collection-service, municipal-service, report-service, api-gateway, frontend]
     steps:
       - uses: actions/checkout@v4
       - uses: hadolint/hadolint-action@v3.1.0
