@@ -21,6 +21,8 @@ docker compose up --build   # one command
 | URL | What |
 |---|---|
 | http://localhost:3000 | Frontend (citizen and agent spaces) |
+| http://localhost:8080 | API gateway (`/api/v1/**`) |
+| http://localhost:8081/actuator/health | report-service |
 | localhost:9090 | gRPC (reflection on) |
 | http://localhost:8083/ws/municipal.wsdl | SOAP WSDL |
 | http://localhost:8083/ | Municipal records admin page |
