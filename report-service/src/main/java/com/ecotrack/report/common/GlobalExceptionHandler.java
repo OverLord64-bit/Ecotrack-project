@@ -52,6 +52,13 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException exception,
             HttpServletRequest request
     ) {
+        log.warn(
+                "Unreadable request body for {}: {}",
+                request.getRequestURI(),
+                exception.getMessage(),
+                exception
+        );
+
         return buildResponse(
                 HttpStatus.BAD_REQUEST,
                 "Invalid or malformed request body",
@@ -86,12 +93,7 @@ public class GlobalExceptionHandler {
                 ? exception.getReason()
                 : status.getReasonPhrase();
 
-        return buildResponse(
-                status,
-                message,
-                request,
-                List.of()
-        );
+        return buildResponse(status, message, request, List.of());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -114,8 +116,11 @@ public class GlobalExceptionHandler {
             Exception exception,
             HttpServletRequest request
     ) {
-        log.error("Unexpected error while processing {}", request.getRequestURI(),
-                exception);
+        log.error(
+                "Unexpected error while processing {}",
+                request.getRequestURI(),
+                exception
+        );
 
         return buildResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR,

@@ -7,14 +7,13 @@ import com.ecotrack.report.collection.CollectionClient;
 import com.ecotrack.report.domain.Report;
 import com.ecotrack.report.domain.ReportStatus;
 import com.ecotrack.report.repo.ReportRepository;
-
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
-
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,15 +22,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * Orchestre la planification d'une collecte auprÃ¨s du Collection Service.
- *
- * Les erreurs gRPC transitoires sont prises en charge par le Circuit Breaker.
- * Les erreurs mÃ©tier gRPC sont propagÃ©es et ne sont pas comptabilisÃ©es
- * comme des dÃ©faillances du Circuit Breaker.
- */
 @Service
 public class PlanningWorkflow {
 
@@ -42,6 +33,8 @@ public class PlanningWorkflow {
     private final Clock clock;
     private final CircuitBreaker circuitBreaker;
     private final ApplicationEventPublisher eventPublisher;
+    private final ReportHistoryService historyService;
+    private final ReportEventStream eventStream;
 
     public PlanningWorkflow(
             ReportRepository reportRepository,
@@ -49,11 +42,37 @@ public class PlanningWorkflow {
             Clock clock,
             CircuitBreakerRegistry circuitBreakerRegistry,
             ApplicationEventPublisher eventPublisher) {
+        this(reportRepository, collectionClient, clock, circuitBreakerRegistry,
+                eventPublisher, null, null);
+    }
+
+    public PlanningWorkflow(
+            ReportRepository reportRepository,
+            CollectionClient collectionClient,
+            Clock clock,
+            CircuitBreakerRegistry circuitBreakerRegistry,
+            ApplicationEventPublisher eventPublisher,
+            ReportHistoryService historyService) {
+        this(reportRepository, collectionClient, clock, circuitBreakerRegistry,
+                eventPublisher, historyService, null);
+    }
+
+    @Autowired
+    public PlanningWorkflow(
+            ReportRepository reportRepository,
+            CollectionClient collectionClient,
+            Clock clock,
+            CircuitBreakerRegistry circuitBreakerRegistry,
+            ApplicationEventPublisher eventPublisher,
+            ReportHistoryService historyService,
+            ReportEventStream eventStream) {
 
         this.reportRepository = reportRepository;
         this.collectionClient = collectionClient;
         this.clock = clock;
         this.eventPublisher = eventPublisher;
+        this.historyService = historyService;
+        this.eventStream = eventStream;
 
         CircuitBreakerConfig config = CircuitBreakerConfig.custom()
                 .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
@@ -71,14 +90,6 @@ public class PlanningWorkflow {
         );
     }
 
-    /**
-     * Planifie une collecte pour un signalement existant.
-     *
-     * @param reportId identifiant du signalement
-     * @param scheduledFor date future souhaitÃ©e
-     * @param priority prioritÃ© de la collecte
-     * @return signalement mis Ã  jour
-     */
     @Transactional
     public Report planCollection(
             UUID reportId,
@@ -90,16 +101,13 @@ public class PlanningWorkflow {
         }
 
         if (scheduledFor == null || !scheduledFor.isAfter(clock.instant())) {
-            throw new IllegalArgumentException(
-                    "scheduledFor must be a future date"
-            );
+            throw new IllegalArgumentException("scheduledFor must be a future date");
         }
 
-        if (priority == null || priority == Priority.PRIORITY_UNSPECIFIED
+        if (priority == null
+                || priority == Priority.PRIORITY_UNSPECIFIED
                 || priority == Priority.UNRECOGNIZED) {
-            throw new IllegalArgumentException(
-                    "A valid collection priority is required"
-            );
+            throw new IllegalArgumentException("A valid collection priority is required");
         }
 
         Report report = reportRepository.findById(reportId)
@@ -107,19 +115,23 @@ public class PlanningWorkflow {
                         "Report not found: " + reportId
                 ));
 
+        ReportStatus previousStatus = report.getStatus();
+
         report.setStatus(ReportStatus.PENDING_PLANNING);
         reportRepository.save(report);
 
+        recordStatusChange(
+                report, previousStatus, ReportStatus.PENDING_PLANNING,
+                "AGENT", "Collection planning requested"
+        );
+
         PlanCollectionRequest request = PlanCollectionRequest.newBuilder()
-                // Stable idempotency key: retrying this report uses the same request ID.
                 .setRequestId(reportId.toString())
                 .setReportId(reportId.toString())
                 .setAddress(report.getAddress() == null ? "" : report.getAddress())
                 .setScheduledFor(toProtobufTimestamp(scheduledFor))
                 .setPriority(priority)
                 .build();
-
-        AtomicReference<CollectionInfo> result = new AtomicReference<>();
 
         try {
             CollectionInfo collection = circuitBreaker.executeSupplier(() -> {
@@ -133,20 +145,26 @@ public class PlanningWorkflow {
                 }
             });
 
-            result.set(collection);
+            ReportStatus previous = report.getStatus();
 
             report.setCollectionId(collection.getId());
             report.setStatus(ReportStatus.PLANNED);
             report.setTransmissionError(null);
 
-            Report savedReport = reportRepository.save(report);
+            Report saved = reportRepository.save(report);
 
-            // Le listener démarrera le suivi uniquement après le commit.
-            eventPublisher.publishEvent(
-                    new CollectionPlannedEvent(collection.getId())
+            recordStatusChange(
+                    saved, previous, ReportStatus.PLANNED,
+                    "SYSTEM", "Collection successfully planned"
             );
 
-            return savedReport;
+            eventPublisher.publishEvent(new CollectionPlannedEvent(collection.getId()));
+
+            if (eventStream != null) {
+                eventStream.publish(saved);
+            }
+
+            return saved;
 
         } catch (TransientGrpcException | CallNotPermittedException exception) {
             return savePlanningFallback(report, exception);
@@ -154,13 +172,39 @@ public class PlanningWorkflow {
     }
 
     private Report savePlanningFallback(Report report, RuntimeException exception) {
+        ReportStatus previous = report.getStatus();
+
         report.setStatus(ReportStatus.PENDING_PLANNING);
         report.setTransmissionError(
-                "Collection planning temporarily unavailable: "
-                        + rootMessage(exception)
+                "Collection planning temporarily unavailable: " + rootMessage(exception)
         );
 
-        return reportRepository.save(report);
+        Report saved = reportRepository.save(report);
+
+        recordStatusChange(
+                saved, previous, ReportStatus.PENDING_PLANNING,
+                "SYSTEM", "Collection planning temporarily unavailable"
+        );
+
+        if (eventStream != null) {
+            eventStream.publish(saved);
+        }
+
+        return saved;
+    }
+
+    private void recordStatusChange(
+            Report report,
+            ReportStatus oldStatus,
+            ReportStatus newStatus,
+            String changedBy,
+            String comment) {
+
+        if (historyService != null && oldStatus != newStatus) {
+            historyService.recordStatusChange(
+                    report, oldStatus, newStatus, changedBy, comment
+            );
+        }
     }
 
     private static boolean isTransientGrpcFailure(Throwable throwable) {
@@ -173,16 +217,13 @@ public class PlanningWorkflow {
         }
 
         Status.Code code = ((StatusRuntimeException) throwable)
-                .getStatus()
-                .getCode();
+                .getStatus().getCode();
 
         return code == Status.Code.UNAVAILABLE
                 || code == Status.Code.DEADLINE_EXCEEDED;
     }
 
-    private static com.google.protobuf.Timestamp toProtobufTimestamp(
-            Instant instant) {
-
+    private static com.google.protobuf.Timestamp toProtobufTimestamp(Instant instant) {
         return com.google.protobuf.Timestamp.newBuilder()
                 .setSeconds(instant.getEpochSecond())
                 .setNanos(instant.getNano())
@@ -196,17 +237,12 @@ public class PlanningWorkflow {
             current = current.getCause();
         }
 
-        String message = current.getMessage();
-        return message == null ? current.getClass().getSimpleName() : message;
+        return current.getMessage() == null
+                ? current.getClass().getSimpleName()
+                : current.getMessage();
     }
 
-    /**
-     * Exception interne utilisÃ©e pour signaler uniquement les erreurs
-     * de transport gRPC que le Circuit Breaker doit comptabiliser.
-     */
-    private static final class TransientGrpcException
-            extends RuntimeException {
-
+    private static final class TransientGrpcException extends RuntimeException {
         private TransientGrpcException(Throwable cause) {
             super(cause);
         }
