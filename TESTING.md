@@ -16,6 +16,6 @@
 | gateway | context loads (route tests still to add) | `ApiGatewayApplicationTests` |
 | frontend | typecheck and build | CI `frontend` |
 | Docker | Dockerfile lint (all five images), compose config | CI |
-| System | today: SOAP contract and idempotency, gRPC reflection, health, restart recovery of municipal and collection services. Still to add (needs the report-service endpoints): REST flow, SSE, CORS, fallbacks | `scripts/smoke-test.sh`, `scripts/failure-demo.sh` (CI `e2e`) |
+| System | full flow REST -> gRPC -> SOAP through the gateway, error codes, CORS, reject, photo, SSE (open longer than the gateway timeout); outages of municipal, collection and report services with the fallbacks `PENDING_PLANNING` and `PENDING_TRANSMISSION`, recovery and no duplicate record | `scripts/smoke-test.sh`, `scripts/failure-demo.sh` (CI `e2e`) |
 
 Run: `mvn verify` (Docker needed for Testcontainers); `cd frontend && npm ci && npm run build`.
