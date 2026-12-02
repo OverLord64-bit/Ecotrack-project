@@ -27,7 +27,7 @@ const json = (method: string, body?: unknown): RequestInit => ({
 
 export const api = {
   listReports: (status?: ReportStatus, size = 100) =>
-    request<Page<Report>>(`/reports?size=${size}${status ? `&status=${status}` : ''}`),
+      request<Page<Report>>(`/reports?size=${size}${status ? `&status=${status}` : ''}`),
   getReport: (id: string) => request<Report>(`/reports/${id}`),
   history: (id: string) => request<HistoryEntry[]>(`/reports/${id}/history`),
   createReport: (body: NewReport) => request<Report>('/reports', json('POST', body)),
@@ -36,7 +36,11 @@ export const api = {
     form.append('file', file);
     return request<Report>(`/reports/${id}/photo`, { method: 'POST', body: form });
   },
-  validate: (id: string) => request<Report>(`/reports/${id}/validate`, json('POST')),
+  // report-service requires a future date and a priority; the agent UI plans the collection one hour ahead.
+  validate: (id: string) => request<Report>(`/reports/${id}/validate`, json('POST', {
+    scheduledFor: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    priority: 'PRIORITY_NORMAL',
+  })),
   reject: (id: string, comment: string) => request<Report>(`/reports/${id}/reject`, json('POST', { comment })),
   collection: (id: string) => request<CollectionInfo>(`/reports/${id}/collection`),
   collectionPoints: () => request<CollectionPoint[]>('/collection-points'),
