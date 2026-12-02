@@ -8,6 +8,7 @@ import com.ecotrack.report.domain.TransmissionStatus;
 import com.ecotrack.report.repo.ReportRepository;
 import com.ecotrack.report.soap.MunicipalClient;
 import io.github.resilience4j.retry.Retry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import javax.xml.datatype.DatatypeConfigurationException;
@@ -26,56 +27,60 @@ public class RecordTransmitter {
     private final MunicipalClient municipalClient;
     private final Clock clock;
     private final Retry municipalTransmissionRetry;
+    private final ReportEventStream eventStream;
 
     public RecordTransmitter(
             ReportRepository reportRepository,
             MunicipalClient municipalClient,
             Clock clock,
             Retry municipalTransmissionRetry) {
+        this(reportRepository, municipalClient, clock, municipalTransmissionRetry, null);
+    }
+
+    @Autowired
+    public RecordTransmitter(
+            ReportRepository reportRepository,
+            MunicipalClient municipalClient,
+            Clock clock,
+            Retry municipalTransmissionRetry,
+            ReportEventStream eventStream) {
 
         this.reportRepository = reportRepository;
         this.municipalClient = municipalClient;
         this.clock = clock;
         this.municipalTransmissionRetry = municipalTransmissionRetry;
+        this.eventStream = eventStream;
     }
 
     public Report transmit(UUID reportId) {
-
         if (reportId == null) {
             throw new IllegalArgumentException("Report ID must not be null");
         }
 
         Report report = reportRepository.findById(reportId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Report not found: " + reportId));
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Report not found: " + reportId));
 
         if (report.getTransmissionStatus() == TransmissionStatus.TRANSMITTED) {
             return report;
         }
 
         if (report.getStatus() != ReportStatus.RESOLVED) {
-            throw new IllegalStateException(
-                    "Only resolved reports can be transmitted");
+            throw new IllegalStateException("Only resolved reports can be transmitted");
         }
 
-        if (report.getCollectionId() == null
-                || report.getCollectionId().isBlank()) {
-            throw new IllegalStateException(
-                    "Collection ID is required for municipal transmission");
+        if (report.getCollectionId() == null || report.getCollectionId().isBlank()) {
+            throw new IllegalStateException("Collection ID is required for municipal transmission");
         }
 
         Instant completedAt = report.getResolvedAt() != null
                 ? report.getResolvedAt()
                 : clock.instant();
 
-        SubmitCollectionRecordRequest request =
-                buildRequest(report, completedAt);
+        SubmitCollectionRecordRequest request = buildRequest(report, completedAt);
 
-        report.setTransmissionStatus(
-                TransmissionStatus.PENDING_TRANSMISSION);
+        report.setTransmissionStatus(TransmissionStatus.PENDING_TRANSMISSION);
         report.setTransmissionError(null);
-
         reportRepository.save(report);
 
         Supplier<SubmitCollectionRecordResponse> transmission =
@@ -83,8 +88,7 @@ public class RecordTransmitter {
                         municipalTransmissionRetry,
                         () -> {
                             int attempts = report.getTransmissionAttempts() == null
-                                    ? 0
-                                    : report.getTransmissionAttempts();
+                                    ? 0 : report.getTransmissionAttempts();
 
                             report.setTransmissionAttempts(attempts + 1);
                             reportRepository.save(report);
@@ -100,30 +104,29 @@ public class RecordTransmitter {
                 report.setTransmissionStatus(TransmissionStatus.REFUSED);
                 report.setTransmissionError(
                         "Municipal service refused the collection record");
-                reportRepository.save(report);
-                return report;
+            } else {
+                report.setTransmissionStatus(TransmissionStatus.TRANSMITTED);
+                report.setTransmissionReference(response.getMunicipalReference());
+                report.setTransmissionError(null);
             }
 
-            report.setTransmissionStatus(TransmissionStatus.TRANSMITTED);
-            report.setTransmissionReference(
-                    response.getMunicipalReference());
-            report.setTransmissionError(null);
-
-            reportRepository.save(report);
-
-            return report;
+            Report saved = reportRepository.save(report);
+            publish(saved);
+            return saved;
 
         } catch (RuntimeException exception) {
+            report.setTransmissionStatus(TransmissionStatus.PENDING_TRANSMISSION);
+            report.setTransmissionError(getErrorMessage(exception));
 
-            report.setTransmissionStatus(
-                    TransmissionStatus.PENDING_TRANSMISSION);
+            Report saved = reportRepository.save(report);
+            publish(saved);
+            return saved;
+        }
+    }
 
-            report.setTransmissionError(
-                    getErrorMessage(exception));
-
-            reportRepository.save(report);
-
-            return report;
+    private void publish(Report report) {
+        if (eventStream != null) {
+            eventStream.publish(report);
         }
     }
 
@@ -131,8 +134,7 @@ public class RecordTransmitter {
             Report report,
             Instant completedAt) {
 
-        SubmitCollectionRecordRequest request =
-                new SubmitCollectionRecordRequest();
+        SubmitCollectionRecordRequest request = new SubmitCollectionRecordRequest();
 
         request.setRecordId(report.getCollectionId());
         request.setReportId(report.getId().toString());
@@ -143,8 +145,7 @@ public class RecordTransmitter {
                     completedAt.atZone(ZoneOffset.UTC));
 
             request.setCompletedAt(
-                    DatatypeFactory.newInstance()
-                            .newXMLGregorianCalendar(calendar));
+                    DatatypeFactory.newInstance().newXMLGregorianCalendar(calendar));
 
         } catch (DatatypeConfigurationException exception) {
             throw new IllegalStateException(
@@ -160,10 +161,8 @@ public class RecordTransmitter {
     private String getErrorMessage(Throwable exception) {
         String message = exception.getMessage();
 
-        if (message == null || message.isBlank()) {
-            return exception.getClass().getSimpleName();
-        }
-
-        return message;
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }
