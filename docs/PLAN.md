@@ -14,14 +14,14 @@ SOAP clients from them (`mvn install` in `contracts/` generates both).
 | A6 | api-gateway: routes `/api/v1/**`, timeouts, CORS | `api-gateway/` |
 | A7 | gRPC client from B's `.proto`, explicit deadline on every call | `collection/CollectionClient` |
 | A8 | SOAP client: `WebServiceTemplate`, JAXB from B's XSD, connect/read timeouts | `soap/` |
-| A9 | Resilience: circuit breaker on gRPC (fallback `PENDING_PLANNING`), retry with backoff on SOAP (fallback `PENDING_TRANSMISSION`) | `collection/ResilientGrpcCaller`, `soap/MunicipalClient`, `service/` |
+| A9 | Resilience: circuit breaker on gRPC (fallback `PENDING_PLANNING`), retry with backoff on SOAP (fallback `PENDING_TRANSMISSION`) | `service/PlanningWorkflow` (circuit breaker), `service/RecordTransmitter` + `service/MunicipalRetryConfiguration` (retry) |
 | A10 | Tests: unit on business logic, REST integration (MockMvc), fallback tests | `report-service/src/test` |
 | A11 | Bonus: JWT on the gateway | not done |
 | FA1 | Frontend init, HTTP client, env variable for the gateway URL | `frontend/src/api` |
 | FA2 | Report form (location, waste type, photo) with validation | `NewReportPage` |
 | FA3 | Report list and detail with status | `MyReportsPage`, `ReportDetailPage` |
 | FA4 | Map of collection points | `PointsMapPage` |
-| FA5 | SSE endpoint in report-service | `events/SseHub`, `web/EventsController` |
+| FA5 | SSE endpoint in report-service | `service/ReportEventStream`, `web/ReportEventController` |
 
 ## Person B: collection-service, municipal-service, infrastructure, agent space
 | # | Task | Where |
@@ -35,7 +35,7 @@ SOAP clients from them (`mvn install` in `contracts/` generates both).
 | B7 | Tests: gRPC and SOAP unit tests, gRPC integration (in-process), SOAP integration (`spring-ws-test`) | `*/src/test` |
 | B8 | Bonus: GitHub Actions (build and tests) | `.github/workflows` |
 | FB1 | Agent dashboard: reports to validate | `AgentDashboardPage` |
-| FB2 | Validate a report, which triggers collection planning | `AgentDashboardPage` -> `POST /reports/{id}/validate` |
+| FB2 | Validate a report, which triggers collection planning | `AgentDashboardPage` -> `POST /reports/{id}/validate` (body: `scheduledFor`, `priority`) |
 | FB3 | Live collection status (consumes the SSE) | `AgentReportPage`, `useReportEvents` |
 | FB4 | Municipal record status (`PENDING_TRANSMISSION`, sent) | `AgentDashboardPage`, `AgentReportPage` |
 | FB5 | Frontend multi-stage Dockerfile (build then nginx), added to compose | `frontend/Dockerfile` |
@@ -64,4 +64,4 @@ SOAP clients from them (`mvn install` in `contracts/` generates both).
 - The collection status evolution is a simulation (timer), not real field data.
 - Stream events are not replayed after a disconnect: the watcher reconnects and receives the current status first.
 - One PostgreSQL container hosts three databases; no authentication (JWT is a bonus); photos live on one volume.
-- Nothing was compiled or run when this was written: expect first-build fixes.
+- The end-to-end scripts do not yet cover the REST flow, SSE or the fallbacks (see the scripts issue).
