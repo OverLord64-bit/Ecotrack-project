@@ -67,16 +67,16 @@ Tick a box when the task works and is merged to `main`. Rows ticked below were v
 | Done | Person | Task |
 |---|---|---|
 | [x] | A | A1-A2 report-service skeleton, entities, Flyway migrations |
-| [ ] | A | A3-A4 REST API, verbs and codes, validation, single error format |
-| [ ] | A | A5 OpenAPI exported (`scripts/export-openapi.sh`) |
-| [ ] | A | A6 gateway routes, timeouts, CORS |
+| [x] | A | A3-A4 REST API, verbs and codes, validation, single error format |
+| [x] | A | A5 OpenAPI exported (`scripts/export-openapi.sh`) |
+| [x] | A | A6 gateway routes, timeouts, CORS |
 | [x] | A | A7 gRPC client with deadline on every call |
 | [x] | A | A8 SOAP client with timeouts (JAXB from the XSD) |
 | [x] | A | A9 circuit breaker + fallback `PENDING_PLANNING`; retry/backoff + fallback `PENDING_TRANSMISSION` |
-| [ ] | A | A10 unit, REST integration and fallback tests |
+| [x] | A | A10 unit, REST integration and fallback tests |
 | [ ] | A | A11 bonus: JWT on the gateway |
-| [ ] | A | FA1-FA4 citizen space: form with photo, list, detail, collection points map |
-| [ ] | A | FA5 SSE endpoint |
+| [x] | A | FA1-FA4 citizen space: form with photo, list, detail, collection points map |
+| [x] | A | FA5 SSE endpoint |
 | [x] | B | B1 `.proto` v1 published on day 1 (unary + server streaming) |
 | [x] | B | B2 collection-service gRPC server, status codes, simulated status stream |
 | [x] | B | B3 XSD written first, published on day 1 |

@@ -32,6 +32,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,8 +50,10 @@ class CollectionStatusHandlerTest {
     @Mock
     private ReportRepository reportRepository;
 
-    private FakeRecordTransmitter recordTransmitter;
+    @Mock
+    private ReportHistoryService historyService;
 
+    private FakeRecordTransmitter recordTransmitter;
     private FakeCollectionClient collectionClient;
     private ManagedChannel channel;
     private CollectionStatusHandler handler;
@@ -72,7 +75,8 @@ class CollectionStatusHandlerTest {
                 collectionClient,
                 reportRepository,
                 fixedClock,
-                recordTransmitter
+                recordTransmitter,
+                historyService
         );
 
         report = new Report(
@@ -125,6 +129,15 @@ class CollectionStatusHandlerTest {
 
         assertEquals(ReportStatus.PLANNED, report.getStatus());
         verify(reportRepository).save(report);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.PLANNED,
+                "SYSTEM",
+                "Collection planned"
+        );
+
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -139,6 +152,15 @@ class CollectionStatusHandlerTest {
 
         assertEquals(ReportStatus.IN_PROGRESS, report.getStatus());
         verify(reportRepository).save(report);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.IN_PROGRESS,
+                "SYSTEM",
+                "Collection started"
+        );
+
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -155,6 +177,15 @@ class CollectionStatusHandlerTest {
         assertEquals(NOW, report.getResolvedAt());
 
         verify(reportRepository).save(report);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.RESOLVED,
+                "SYSTEM",
+                "Collection completed"
+        );
+
         assertEquals(1, recordTransmitter.transmitCalls);
         assertEquals(REPORT_ID, recordTransmitter.lastReportId);
     }
@@ -180,6 +211,15 @@ class CollectionStatusHandlerTest {
         assertEquals(occurredAt, report.getResolvedAt());
 
         verify(reportRepository).save(report);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.RESOLVED,
+                "SYSTEM",
+                "Collection completed"
+        );
+
         assertEquals(1, recordTransmitter.transmitCalls);
         assertEquals(REPORT_ID, recordTransmitter.lastReportId);
     }
@@ -200,13 +240,13 @@ class CollectionStatusHandlerTest {
         );
 
         assertEquals(ReportStatus.RESOLVED, report.getStatus());
-
-        // Le statut et la date de résolution ne sont pas réinitialisés.
         assertEquals(NOW, report.getResolvedAt());
 
         assertEquals(1, recordTransmitter.transmitCalls);
         assertEquals(REPORT_ID, recordTransmitter.lastReportId);
+
         verify(reportRepository, never()).save(any(Report.class));
+        verifyNoInteractions(historyService);
     }
 
     @Test
@@ -224,7 +264,9 @@ class CollectionStatusHandlerTest {
         );
 
         assertEquals(0, recordTransmitter.transmitCalls);
+
         verify(reportRepository, never()).save(any(Report.class));
+        verifyNoInteractions(historyService);
     }
 
     @Test
@@ -238,6 +280,7 @@ class CollectionStatusHandlerTest {
         handler.handleEvent(COLLECTION_ID, otherEvent);
 
         verifyNoInteractions(reportRepository);
+        verifyNoInteractions(historyService);
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -252,7 +295,9 @@ class CollectionStatusHandlerTest {
         );
 
         assertEquals(ReportStatus.RESOLVED, report.getStatus());
+
         verify(reportRepository, never()).save(any(Report.class));
+        verifyNoInteractions(historyService);
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -266,7 +311,9 @@ class CollectionStatusHandlerTest {
         );
 
         assertEquals(ReportStatus.SUBMITTED, report.getStatus());
+
         verify(reportRepository, never()).save(any(Report.class));
+        verifyNoInteractions(historyService);
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -284,6 +331,7 @@ class CollectionStatusHandlerTest {
         );
 
         verify(reportRepository, never()).save(any(Report.class));
+        verifyNoInteractions(historyService);
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -301,6 +349,7 @@ class CollectionStatusHandlerTest {
         );
 
         verifyNoInteractions(reportRepository);
+        verifyNoInteractions(historyService);
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -331,6 +380,31 @@ class CollectionStatusHandlerTest {
 
         assertEquals(ReportStatus.IN_PROGRESS, report.getStatus());
         verify(reportRepository, times(2)).save(report);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.PLANNED,
+                "SYSTEM",
+                "Collection planned"
+        );
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.PLANNED,
+                ReportStatus.IN_PROGRESS,
+                "SYSTEM",
+                "Collection started"
+        );
+
+        verify(historyService, times(2)).recordStatusChange(
+                any(Report.class),
+                any(),
+                any(),
+                anyString(),
+                anyString()
+        );
+
         assertEquals(0, recordTransmitter.transmitCalls);
     }
 
@@ -343,8 +417,8 @@ class CollectionStatusHandlerTest {
 
         assertEquals(0, collectionClient.watchCalls);
         assertEquals(0, recordTransmitter.transmitCalls);
+        verifyNoInteractions(historyService);
     }
-
 
     private static class FakeRecordTransmitter extends RecordTransmitter {
 
@@ -362,6 +436,7 @@ class CollectionStatusHandlerTest {
             return null;
         }
     }
+
     private static class FakeCollectionClient extends CollectionClient {
 
         private java.util.List<CollectionStatusEvent> events =

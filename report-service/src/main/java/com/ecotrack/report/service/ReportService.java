@@ -1,13 +1,14 @@
-
 package com.ecotrack.report.service;
 
 import com.ecotrack.report.domain.Report;
 import com.ecotrack.report.repo.ReportRepository;
 import com.ecotrack.report.web.dto.CreateReportRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
@@ -16,11 +17,30 @@ import java.util.UUID;
 public class ReportService {
 
     private final ReportRepository reportRepository;
+    private final ReportHistoryService historyService;
+    private final ReportEventStream eventStream;
 
     public ReportService(ReportRepository reportRepository) {
-        this.reportRepository = reportRepository;
+        this(reportRepository, null, null);
     }
 
+    public ReportService(
+            ReportRepository reportRepository,
+            ReportHistoryService historyService) {
+        this(reportRepository, historyService, null);
+    }
+
+    @Autowired
+    public ReportService(
+            ReportRepository reportRepository,
+            ReportHistoryService historyService,
+            ReportEventStream eventStream) {
+        this.reportRepository = reportRepository;
+        this.historyService = historyService;
+        this.eventStream = eventStream;
+    }
+
+    @Transactional
     public Report create(CreateReportRequest request) {
         Report report = new Report(
                 request.reporterName(),
@@ -31,7 +51,23 @@ public class ReportService {
                 request.address()
         );
 
-        return reportRepository.save(report);
+        Report savedReport = reportRepository.save(report);
+
+        if (historyService != null) {
+            historyService.recordStatusChange(
+                    savedReport,
+                    null,
+                    savedReport.getStatus(),
+                    "SYSTEM",
+                    "Report created"
+            );
+        }
+
+        if (eventStream != null) {
+            eventStream.publish(savedReport);
+        }
+
+        return savedReport;
     }
 
     public Page<Report> findAll(Pageable pageable) {

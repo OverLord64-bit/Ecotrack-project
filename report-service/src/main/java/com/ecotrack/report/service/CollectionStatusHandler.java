@@ -8,6 +8,8 @@ import com.ecotrack.report.domain.Report;
 import com.ecotrack.report.domain.ReportStatus;
 import com.ecotrack.report.domain.TransmissionStatus;
 import com.ecotrack.report.repo.ReportRepository;
+
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -22,17 +24,59 @@ public class CollectionStatusHandler {
     private final ReportRepository reportRepository;
     private final Clock clock;
     private final RecordTransmitter recordTransmitter;
+    private final ReportStatusUpdater statusUpdater;
 
+    // Constructeur conserve pour les tests existants.
     public CollectionStatusHandler(
             CollectionClient collectionClient,
             ReportRepository reportRepository,
             Clock clock,
             RecordTransmitter recordTransmitter) {
 
+        this(
+                collectionClient,
+                reportRepository,
+                clock,
+                recordTransmitter,
+                (ReportStatusUpdater) null
+        );
+    }
+
+    // Constructeur conserve pour les tests avec historique.
+    public CollectionStatusHandler(
+            CollectionClient collectionClient,
+            ReportRepository reportRepository,
+            Clock clock,
+            RecordTransmitter recordTransmitter,
+            ReportHistoryService historyService) {
+
+        this(
+                collectionClient,
+                reportRepository,
+                clock,
+                recordTransmitter,
+                historyService == null
+                        ? null
+                        : new ReportStatusUpdater(
+                                reportRepository,
+                                historyService
+                        )
+        );
+    }
+
+    @Autowired
+    public CollectionStatusHandler(
+            CollectionClient collectionClient,
+            ReportRepository reportRepository,
+            Clock clock,
+            RecordTransmitter recordTransmitter,
+            ReportStatusUpdater statusUpdater) {
+
         this.collectionClient = collectionClient;
         this.reportRepository = reportRepository;
         this.clock = clock;
         this.recordTransmitter = recordTransmitter;
+        this.statusUpdater = statusUpdater;
     }
 
     /**
@@ -42,7 +86,8 @@ public class CollectionStatusHandler {
 
         if (collectionId == null || collectionId.isBlank()) {
             throw new IllegalArgumentException(
-                    "Collection ID must not be blank");
+                    "Collection ID must not be blank"
+            );
         }
 
         WatchStatusRequest request = WatchStatusRequest.newBuilder()
@@ -98,8 +143,12 @@ public class CollectionStatusHandler {
                 return;
             }
 
-            report.setStatus(ReportStatus.PLANNED);
-            reportRepository.save(report);
+            updateStatus(
+                    report,
+                    ReportStatus.PLANNED,
+                    "Collection planned"
+            );
+
             return;
         }
 
@@ -109,16 +158,18 @@ public class CollectionStatusHandler {
                 return;
             }
 
-            report.setStatus(ReportStatus.IN_PROGRESS);
-            reportRepository.save(report);
+            updateStatus(
+                    report,
+                    ReportStatus.IN_PROGRESS,
+                    "Collection started"
+            );
+
             return;
         }
 
         if (status == CollectionStatus.COLLECTION_STATUS_COMPLETED) {
 
             if (report.getStatus() != ReportStatus.RESOLVED) {
-
-                report.setStatus(ReportStatus.RESOLVED);
 
                 Instant resolvedAt = event.hasOccurredAt()
                         ? Instant.ofEpochSecond(
@@ -129,8 +180,11 @@ public class CollectionStatusHandler {
 
                 report.setResolvedAt(resolvedAt);
 
-                // Sauvegarder avant l'appel SOAP.
-                reportRepository.save(report);
+                updateStatus(
+                        report,
+                        ReportStatus.RESOLVED,
+                        "Collection completed"
+                );
             }
 
             TransmissionStatus transmissionStatus =
@@ -147,5 +201,27 @@ public class CollectionStatusHandler {
         }
 
         // Statut UNSPECIFIED ou non pris en charge.
+    }
+
+    private void updateStatus(
+            Report report,
+            ReportStatus newStatus,
+            String comment) {
+
+        if (statusUpdater != null) {
+            statusUpdater.updateStatus(report, newStatus, comment);
+            return;
+        }
+
+        // Compatibilite avec les anciens tests utilisant les constructeurs
+        // sans service transactionnel.
+        ReportStatus oldStatus = report.getStatus();
+
+        if (oldStatus == newStatus) {
+            return;
+        }
+
+        report.setStatus(newStatus);
+        reportRepository.save(report);
     }
 }

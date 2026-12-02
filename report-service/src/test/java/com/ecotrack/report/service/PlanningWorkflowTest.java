@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -29,8 +30,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.mockito.ArgumentCaptor;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -42,6 +41,9 @@ class PlanningWorkflowTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private ReportHistoryService historyService;
 
     private FakeCollectionClient collectionClient;
     private ManagedChannel channel;
@@ -71,7 +73,8 @@ class PlanningWorkflowTest {
                 collectionClient,
                 fixedClock,
                 CircuitBreakerRegistry.ofDefaults(),
-                eventPublisher
+                eventPublisher,
+                historyService
         );
 
         report = new Report(
@@ -94,7 +97,10 @@ class PlanningWorkflowTest {
     void tearDown() throws InterruptedException {
         if (channel != null) {
             channel.shutdownNow();
-            channel.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+            channel.awaitTermination(
+                    5,
+                    java.util.concurrent.TimeUnit.SECONDS
+            );
         }
     }
 
@@ -139,12 +145,39 @@ class PlanningWorkflowTest {
 
         verify(reportRepository, times(2)).save(report);
 
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.PENDING_PLANNING,
+                "AGENT",
+                "Collection planning requested"
+        );
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.PENDING_PLANNING,
+                ReportStatus.PLANNED,
+                "SYSTEM",
+                "Collection successfully planned"
+        );
+
+        verify(historyService, times(2)).recordStatusChange(
+                any(Report.class),
+                any(),
+                any(),
+                anyString(),
+                anyString()
+        );
+
         ArgumentCaptor<CollectionPlannedEvent> eventCaptor =
                 ArgumentCaptor.forClass(CollectionPlannedEvent.class);
 
         verify(eventPublisher).publishEvent(eventCaptor.capture());
 
-        assertEquals(collectionId, eventCaptor.getValue().collectionId());
+        assertEquals(
+                collectionId,
+                eventCaptor.getValue().collectionId()
+        );
     }
 
     @Test
@@ -169,6 +202,22 @@ class PlanningWorkflowTest {
         assertEquals(1, collectionClient.calls);
         verify(reportRepository, times(2)).save(report);
         verifyNoInteractions(eventPublisher);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.PENDING_PLANNING,
+                "AGENT",
+                "Collection planning requested"
+        );
+
+        verify(historyService, times(1)).recordStatusChange(
+                any(Report.class),
+                any(),
+                any(),
+                anyString(),
+                anyString()
+        );
     }
 
     @Test
@@ -186,11 +235,31 @@ class PlanningWorkflowTest {
                 )
         );
 
-        assertEquals(ReportStatus.PENDING_PLANNING, report.getStatus());
+        assertEquals(
+                ReportStatus.PENDING_PLANNING,
+                report.getStatus()
+        );
+
         assertEquals(1, collectionClient.calls);
 
         verify(reportRepository).save(report);
         verifyNoInteractions(eventPublisher);
+
+        verify(historyService).recordStatusChange(
+                report,
+                ReportStatus.SUBMITTED,
+                ReportStatus.PENDING_PLANNING,
+                "AGENT",
+                "Collection planning requested"
+        );
+
+        verify(historyService, times(1)).recordStatusChange(
+                any(Report.class),
+                any(),
+                any(),
+                anyString(),
+                anyString()
+        );
     }
 
     @Test
@@ -206,12 +275,14 @@ class PlanningWorkflowTest {
 
         verifyNoInteractions(reportRepository);
         verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(historyService);
+
         assertEquals(0, collectionClient.calls);
     }
 
     /**
-     * Faux client gRPC : permet de tester le workflow sans serveur rÃ©el
-     * et sans simuler la classe concrÃ¨te avec Mockito.
+     * Faux client gRPC : permet de tester le workflow sans serveur reel
+     * et sans simuler la classe concrete avec Mockito.
      */
     private static class FakeCollectionClient extends CollectionClient {
 
