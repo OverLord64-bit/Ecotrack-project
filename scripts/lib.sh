@@ -5,6 +5,9 @@
 MUNICIPAL="${MUNICIPAL:-http://localhost:8083}"
 COLLECTION_ACTUATOR="${COLLECTION_ACTUATOR:-http://localhost:8082}"
 FRONTEND="${FRONTEND:-http://localhost:3000}"
+GATEWAY="${GATEWAY:-http://localhost:8080}"
+REPORT_ACTUATOR="${REPORT_ACTUATOR:-http://localhost:8081}"
+API="$GATEWAY/api/v1"
 
 for tool in curl jq; do
   command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 2; }
@@ -55,4 +58,23 @@ soap_reference() {  # raw SubmitCollectionRecord response -> the municipal refer
 }
 soap_submit() {  # recordId reportId -> raw response
   soap "<m:SubmitCollectionRecordRequest><m:recordId>$1</m:recordId><m:reportId>$2</m:reportId><m:collectionId>$1</m:collectionId><m:completedAt>2026-01-01T10:00:00Z</m:completedAt></m:SubmitCollectionRecordRequest>"
+}
+
+# ---- REST helpers (through the api-gateway) ----
+http_code() {  # curl arguments -> HTTP status code only (never fails on 4xx/5xx)
+  curl -sS -o /dev/null -w '%{http_code}' "$@"
+}
+future_date() {  # ISO-8601 UTC timestamp one hour ahead (GNU date, then BSD/macOS date)
+  date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+1H +%Y-%m-%dT%H:%M:%SZ
+}
+validate_payload() { printf '{"scheduledFor":"%s","priority":"PRIORITY_NORMAL"}' "$(future_date)"; }
+new_report() {  # -> id of a freshly created report
+  curl -fsS -X POST "$API/reports" -H 'Content-Type: application/json' \
+    -d '{"reporterName":"scripts","description":"illegal dumping (script)","wasteCategory":"BULKY","latitude":36.8065,"longitude":10.1815,"address":"1 Test Street"}' | jq -r .id
+}
+validate_report() {  # id -> response body (does not fail on 4xx)
+  curl -sS -X POST "$API/reports/$1/validate" -H 'Content-Type: application/json' -d "$(validate_payload)"
+}
+report_field() {  # id jq-field -> value ("" when absent), e.g. report_field "$ID" status
+  curl -fsS "$API/reports/$1" | jq -r ".$2 // empty"
 }
