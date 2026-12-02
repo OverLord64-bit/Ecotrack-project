@@ -2,7 +2,6 @@
 # Resilience demonstration: stop each downstream service, watch the fallbacks, restart, check that nothing is lost
 # and nothing is duplicated.  Needs the stack from `docker compose up` and the docker CLI.
 # Usage: bash scripts/failure-demo.sh
-# Set EXPECT_TRANSMISSION_RECOVERY=1 once report-service re-sends PENDING_TRANSMISSION records on its own.
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./lib.sh
@@ -37,6 +36,12 @@ $COMPOSE start collection-service >/dev/null
 wait_for_url "$COLLECTION_ACTUATOR/actuator/health" "collection-service"
 assert_contains "$(curl -fsS "$COLLECTION_ACTUATOR/actuator/health")" '"status":"UP"' "collection-service is UP again"
 
+transmission_fallback() {  # id -> PENDING_TRANSMISSION once ALL retries failed, "" while the first attempts are still running
+  # RecordTransmitter sets PENDING_TRANSMISSION before the first attempt and fills transmissionError only when the
+  # retries are exhausted, so the status alone would match while attempt 1 is still in flight.
+  curl -fsS "$API/reports/$1" | jq -r 'if .transmissionStatus == "PENDING_TRANSMISSION" and ((.transmissionError // "") | length) > 0 then "PENDING_TRANSMISSION" else "" end'
+}
+
 retry_validate() {  # id -> status after another attempt (the agent clicks "Validate & plan" again)
   validate_report "$1" | jq -r '.status // empty'
 }
@@ -67,21 +72,18 @@ D_COLLECTION="$(echo "$D_BODY" | jq -r .collectionId)"
 $COMPOSE stop municipal-service >/dev/null
 pass "municipal-service stopped before the collection completes"
 wait_until "the collection completes (report RESOLVED) although the municipal system is down" "RESOLVED" 180 report_field "$D_ID" status
-wait_until "the transmission falls back to PENDING_TRANSMISSION" "PENDING_TRANSMISSION" 60 report_field "$D_ID" transmissionStatus
+wait_until "the transmission falls back to PENDING_TRANSMISSION after its retries" "PENDING_TRANSMISSION" 90 transmission_fallback "$D_ID"
 assert_eq "$(report_field "$D_ID" transmissionAttempts | jq -r '. >= 2')" "true" "the transmission was retried (attempts: $(report_field "$D_ID" transmissionAttempts))"
 assert_eq "$(report_field "$D_ID" transmissionError | jq -R 'length > 0')" "true" "the report keeps the last transmission error"
 $COMPOSE start municipal-service >/dev/null
 wait_for_url "$MUNICIPAL/actuator/health" "municipal-service"
-if [[ "${EXPECT_TRANSMISSION_RECOVERY:-0}" == "1" ]]; then
-  wait_until "the record is re-sent automatically after the outage" "TRANSMITTED" 120 report_field "$D_ID" transmissionStatus
-  assert_eq "$(soap_record_found "$D_COLLECTION")" "found>true<" "the municipal system holds the record"
-else
-  assert_eq "$(soap_record_found "$D_COLLECTION")" "found>false<" "nothing half-written: the municipal system has no record yet"
-  echo "  note: automatic re-transmission is not implemented yet (see the issue); replaying by hand:"
-  REPLAY1="$(soap_submit "$D_COLLECTION" "$D_ID")"
-  assert_contains "$REPLAY1" "duplicate>false<" "a replay of the pending record is accepted"
-  assert_contains "$(soap_submit "$D_COLLECTION" "$D_ID")" "duplicate>true<" "a second replay is a duplicate: still ONE record"
-fi
+wait_until "the pending record is re-sent automatically (retry scheduler, every 30 s)" "TRANSMITTED" 150 report_field "$D_ID" transmissionStatus
+assert_eq "$(soap_record_found "$D_COLLECTION")" "found>true<" "the municipal system holds the record"
+D_REF="$(report_field "$D_ID" transmissionReference)"
+assert_contains "$D_REF" "MUN-" "the report holds the municipal reference: $D_REF"
+DUP="$(soap_submit "$D_COLLECTION" "$D_ID")"
+assert_contains "$DUP" "duplicate>true<" "replaying the record is a duplicate: still ONE record after all the retries"
+assert_contains "$DUP" "$D_REF" "with the same reference"
 
 echo "== E. report-service goes down and comes back"
 $COMPOSE stop report-service >/dev/null
