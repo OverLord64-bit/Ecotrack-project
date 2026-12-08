@@ -11,7 +11,7 @@ collection live, and sends the closed record to the (simulated) municipal system
 ## Services
 | Service | Responsibility | Exposes | Own storage |
 |---|---|---|---|
-| api-gateway (8080) | Single entry point `/api/v1/**`, timeouts, CORS | REST (Spring Cloud Gateway) | none |
+| api-gateway (8080) | Single entry point: `/api/v1/citizen/**` and `/api/v1/agent/**`, timeouts, CORS | REST (Spring Cloud Gateway) | none |
 | report-service (8081) | Reports , collection points , validation workflow, live events | **REST** `/api/v1` + OpenAPI, SSE | PostgreSQL `reports` (Flyway) + photo volume |
 | collection-service (gRPC 9090) | Collections: planning, status simulation, status stream | **gRPC** (`PlanCollection`, `GetCollection`, `WatchStatus`) | PostgreSQL `collections` |
 | municipal-service (8083) | Simulated municipal system: receives records, idempotent | **SOAP** (`SubmitCollectionRecord`, `GetRecordStatus`, `RecordRejectedFault`) | PostgreSQL `municipal` |
@@ -31,7 +31,7 @@ collection live, and sends the closed record to the (simulated) municipal system
 browser --> frontend (nginx) --/api--> api-gateway --REST--> report-service --gRPC--> collection-service
                                                                |   ^------ WatchStatus stream ------|
                                                                |--SOAP--> municipal-service
- SSE /api/v1/events: report-service --> browser
+ SSE /api/v1/citizen/events and /api/v1/agent/events: report-service --> browser
  DB reports (report-service) | DB collections (collection-service) | DB municipal (municipal-service)
 ```
 One PostgreSQL container hosts the three databases (separate databases and roles).

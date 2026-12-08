@@ -9,11 +9,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.List;
@@ -94,6 +98,20 @@ public class GlobalExceptionHandler {
                 : status.getReasonPhrase();
 
         return buildResponse(status, message, request, List.of());
+    }
+
+    /** Unknown path (404), wrong HTTP method (405), wrong content type (415): keep Spring's status, not a 500. */
+    @ExceptionHandler({
+            NoResourceFoundException.class,
+            HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handleSpringWebError(
+            Exception exception,
+            HttpServletRequest request
+    ) {
+        HttpStatus status = HttpStatus.valueOf(((ErrorResponse) exception).getStatusCode().value());
+        return buildResponse(status, status.getReasonPhrase(), request, List.of());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

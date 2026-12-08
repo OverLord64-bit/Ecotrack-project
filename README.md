@@ -20,8 +20,9 @@ docker compose up --build   # one command
 ```
 | URL | What |
 |---|---|
-| http://localhost:3000 | Frontend (citizen and agent spaces) |
-| http://localhost:8080 | API gateway (`/api/v1/**`) |
+| http://localhost:3000/citizen/ | Citizen space  |
+| http://localhost:3000/agent/ | Agent space |
+| http://localhost:8080 | API gateway (`/api/v1/citizen/**` and `/api/v1/agent/**` only) |
 | http://localhost:8081/actuator/health | report-service |
 | localhost:9090 | gRPC (reflection on) |
 | http://localhost:8083/ws/municipal.wsdl | SOAP WSDL |
@@ -37,8 +38,28 @@ bash scripts/grpcurl-examples.sh
 ```
 Manual requests (SOAP): `requests.http` (any HTTP client or IDE). Contracts: `contracts/`.
 
-Demo flow in the UI: create a report (Citizen > Report), open Agent > Dashboard, click "Validate & plan", then
-open the report to watch PLANNED, IN_PROGRESS, COMPLETED arrive live and the municipal record become Sent.
+Demo flow in the UI: create a citizen account at http://localhost:3000/citizen/register and submit a report; in
+another tab sign in at http://localhost:3000/agent/login, click "Validate & plan" on the dashboard, then open the
+report to watch PLANNED, IN_PROGRESS, COMPLETED arrive live and the municipal record become Sent. The citizen's page
+follows the same collection live (Reçu → Collecte planifiée → Collecte en cours → Collecté).
+
+## Citizen space and agent space
+The two spaces are separate interfaces, reached through separate endpoints, with separate logins.
+
+| | Citizen space | Agent space |
+|---|---|---|
+| Interface | `/citizen/` (own single-page app) | `/agent/` (own single-page app) |
+| API | `/api/v1/citizen/**` | `/api/v1/agent/**` |
+| Login | `/citizen/login`, sign-up at `/citizen/register` | `/agent/login`; no sign-up, the first account comes from `AGENT_USERNAME` / `AGENT_PASSWORD` |
+| Session | HttpOnly cookie `ECOTRACK_CITIZEN_SESSION`, `Path=/api/v1/citizen` | HttpOnly cookie `ECOTRACK_AGENT_SESSION`, `Path=/api/v1/agent` |
+| Sees | only their own reports, as stages (`RECEIVED`, `SCHEDULED`, `IN_PROGRESS`, `COLLECTED`, `CLOSED`) with dates and the scheduled collection date | every report with its full workflow: history, comments, collection, municipal record |
+
+Citizen and agent accounts are stored in different tables and every session is bound to one space, so a citizen
+session is refused (401) by the agent API and the other way round. A citizen asking for someone else's report gets
+404. Nothing about the agents' work (rejection comments, who changed what, collection ids, priority, municipal
+transmission) is returned by the citizen API or pushed on the citizen event stream. Sessions last `AUTH_SESSION_TTL`
+(default 8h); set `AUTH_COOKIE_SECURE=true` when serving over HTTPS. Authentication lives in report-service: no extra
+service was added.
 
 ## Layout
 ```
@@ -53,7 +74,8 @@ Configuration comes from environment variables (see `.env.example`); no secret i
 
 ## Dev mode
 `docker compose up postgres`, run each Spring Boot main class from your IDE (or `mvn -pl <module> spring-boot:run`),
-then `cd frontend && npm install && npm run dev` (http://localhost:5173, `/api` is proxied to the gateway).
+then `cd frontend && npm install && npm run dev` (http://localhost:5173/citizen/ and http://localhost:5173/agent/,
+`/api` is proxied to the gateway). Set `AGENT_USERNAME` and `AGENT_PASSWORD` for report-service to get an agent login.
 Defaults point to `localhost`; Compose overrides them.
 
 ## Team workflow

@@ -8,6 +8,13 @@ FRONTEND="${FRONTEND:-http://localhost:3000}"
 GATEWAY="${GATEWAY:-http://localhost:8080}"
 REPORT_ACTUATOR="${REPORT_ACTUATOR:-http://localhost:8081}"
 API="$GATEWAY/api/v1"
+CITIZEN_API="$API/citizen"   # citizen space: own reports only, needs a citizen session
+AGENT_API="$API/agent"       # agent space: all reports and workflow, needs an agent session
+AGENT_USERNAME="${AGENT_USERNAME:-agent}"
+AGENT_PASSWORD="${AGENT_PASSWORD:-change-me-agent}"
+# one cookie jar per space (each space has its own session cookie)
+JARS="$(mktemp -d)"
+CITIZEN_JAR="$JARS/citizen"; AGENT_JAR="$JARS/agent"; OTHER_CITIZEN_JAR="$JARS/other-citizen"
 
 for tool in curl jq; do
   command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 2; }
@@ -60,6 +67,18 @@ soap_submit() {  # recordId reportId -> raw response
   soap "<m:SubmitCollectionRecordRequest><m:recordId>$1</m:recordId><m:reportId>$2</m:reportId><m:collectionId>$1</m:collectionId><m:completedAt>2026-01-01T10:00:00Z</m:completedAt></m:SubmitCollectionRecordRequest>"
 }
 
+# ---- sessions ----
+citizen_signup() {  # cookie-jar -> registers a fresh citizen account and keeps its session in the jar
+  curl -fsS -c "$1" -X POST "$CITIZEN_API/auth/register" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"script-$(uuid)@example.org\",\"fullName\":\"Script Citizen\",\"password\":\"script-password\"}" >/dev/null
+}
+agent_login() {  # -> agent session in $AGENT_JAR
+  curl -fsS -c "$AGENT_JAR" -X POST "$AGENT_API/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"$AGENT_USERNAME\",\"password\":\"$AGENT_PASSWORD\"}" >/dev/null
+}
+as_citizen() { curl -b "$CITIZEN_JAR" "$@"; }
+as_agent() { curl -b "$AGENT_JAR" "$@"; }
+
 # ---- REST helpers (through the api-gateway) ----
 http_code() {  # curl arguments -> HTTP status code only (never fails on 4xx/5xx)
   curl -sS -o /dev/null -w '%{http_code}' "$@"
@@ -68,13 +87,16 @@ future_date() {  # ISO-8601 UTC timestamp one hour ahead (GNU date, then BSD/mac
   date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+1H +%Y-%m-%dT%H:%M:%SZ
 }
 validate_payload() { printf '{"scheduledFor":"%s","priority":"PRIORITY_NORMAL"}' "$(future_date)"; }
-new_report() {  # -> id of a freshly created report
-  curl -fsS -X POST "$API/reports" -H 'Content-Type: application/json' \
-    -d '{"reporterName":"scripts","description":"illegal dumping (script)","wasteCategory":"BULKY","latitude":36.8065,"longitude":10.1815,"address":"1 Test Street"}' | jq -r .id
+new_report() {  # -> id of a freshly created report (submitted by the script citizen)
+  as_citizen -fsS -X POST "$CITIZEN_API/reports" -H 'Content-Type: application/json' \
+    -d '{"description":"illegal dumping (script)","wasteCategory":"BULKY","latitude":36.8065,"longitude":10.1815,"address":"1 Test Street"}' | jq -r .id
 }
 validate_report() {  # id -> response body (does not fail on 4xx)
-  curl -sS -X POST "$API/reports/$1/validate" -H 'Content-Type: application/json' -d "$(validate_payload)"
+  as_agent -sS -X POST "$AGENT_API/reports/$1/validate" -H 'Content-Type: application/json' -d "$(validate_payload)"
 }
-report_field() {  # id jq-field -> value ("" when absent), e.g. report_field "$ID" status
-  curl -fsS "$API/reports/$1" | jq -r ".$2 // empty"
+report_field() {  # id jq-field -> value ("" when absent), agent view, e.g. report_field "$ID" status
+  as_agent -fsS "$AGENT_API/reports/$1" | jq -r ".$2 // empty"
+}
+citizen_stage() {  # id -> the stage the citizen sees (RECEIVED, SCHEDULED, IN_PROGRESS, COLLECTED, CLOSED)
+  as_citizen -fsS "$CITIZEN_API/reports/$1" | jq -r '.report.stage // empty'
 }

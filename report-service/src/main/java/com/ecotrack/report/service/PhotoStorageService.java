@@ -1,7 +1,13 @@
 package com.ecotrack.report.service;
 
+import com.ecotrack.report.domain.Report;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -152,6 +158,26 @@ public class PhotoStorageService {
                         }
                     });
         }
+    }
+
+    /** HTTP response serving the photo of a report (404 when it has none). Callers check who may see the report. */
+    public ResponseEntity<Resource> download(Report report) {
+        if (report.getPhotoUrl() == null || report.getPhotoUrl().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "This report has no photo"
+            );
+        }
+
+        StoredPhoto photo = load(report.getId());
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(photo.contentType()))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + report.getId() + "\""
+                )
+                .body(new FileSystemResource(photo.path()));
     }
 
     public record StoredPhoto(Path path, String contentType) {}

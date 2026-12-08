@@ -212,3 +212,26 @@ th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(-
   .citizen-report-footer { align-items: flex-start; flex-direction: column; }
   .citizen-map-frame { height: 320px; }
 }
+/* Sign-in pages and signed-in user */
+.auth-card { max-width: 420px; margin: 3rem auto; }
+.topbar nav .topbar-user { opacity: .85; font-size: .9rem; }
+.topbar nav button { padding: .3rem .7rem; font-size: .85rem; }
+.citizen-auth { max-width: 520px; margin: 0 auto; }
+.citizen-user { color: var(--eco-pale); font-size: .88rem; padding: 0 .4rem; }
+.citizen-logout { padding: .45rem .8rem; font-size: .85rem; }
+
+/* Citizen progress (stages only) */
+.stage-RECEIVED { background: #e0e7ff; }
+.stage-SCHEDULED { background: #dbeafe; }
+.stage-IN_PROGRESS { background: #cffafe; }
+.stage-COLLECTED { background: #bbf7d0; }
+.stage-CLOSED { background: #e5e7eb; }
+.citizen-progress { list-style: none; padding: 0; margin: .4rem 0 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .8rem; }
+.citizen-progress li { display: flex; gap: .6rem; align-items: flex-start; padding: .7rem; border-radius: 10px; background: #f4f6f2; color: #7b8577; }
+.citizen-progress li div { display: grid; gap: .2rem; }
+.citizen-progress li small { font-size: .78rem; }
+.citizen-progress li.is-done { background: #edf4e9; color: var(--eco-dark); }
+.citizen-progress li.is-current { outline: 2px solid var(--eco-green); }
+.citizen-progress-dot { width: 11px; height: 11px; margin-top: .3rem; border-radius: 50%; background: #c9d0c5; flex: 0 0 auto; }
+.citizen-progress li.is-done .citizen-progress-dot { background: var(--eco-green); }
+.citizen-detail-photo { margin-top: 1rem; }

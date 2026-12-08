@@ -16,17 +16,28 @@ spring:
         response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:30s}
 
       routes:
-        # SSE stream: long-lived response, so the global response-timeout is disabled for this route (-1)
-        - id: report-service-events
+        # Two separate entry points: the citizen space and the agent space. Nothing else is routed.
+        # SSE streams: long-lived responses, so the global response-timeout is disabled for them (-1)
+        - id: citizen-events
           uri: ${REPORT_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/events
+            - Path=/api/v1/citizen/events
           metadata:
             response-timeout: -1
-        - id: report-service
+        - id: agent-events
           uri: ${REPORT_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/**
+            - Path=/api/v1/agent/events
+          metadata:
+            response-timeout: -1
+        - id: citizen-space
+          uri: ${REPORT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/citizen/**
+        - id: agent-space
+          uri: ${REPORT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/agent/**
 
       globalcors:
         add-to-simple-url-handler-mapping: true
