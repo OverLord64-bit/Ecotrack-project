@@ -15,6 +15,10 @@ public class Report {
     @Column(name = "reporter_name", length = 150)
     private String reporterName;
 
+    /** The citizen account that submitted the report (null for reports created before accounts existed). */
+    @Column(name = "citizen_id")
+    private UUID citizenId;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String description;
 
@@ -106,6 +110,14 @@ public class Report {
 
     public void setReporterName(String reporterName) {
         this.reporterName = reporterName;
+    }
+
+    public UUID getCitizenId() {
+        return citizenId;
+    }
+
+    public void setCitizenId(UUID citizenId) {
+        this.citizenId = citizenId;
     }
 
     public String getDescription() {

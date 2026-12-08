@@ -40,16 +40,18 @@ public class ReportService {
         this.eventStream = eventStream;
     }
 
+    /** A report submitted by a signed-in citizen: it is owned by that account and carries the account's name. */
     @Transactional
-    public Report create(CreateReportRequest request) {
+    public Report create(CreateReportRequest request, UUID citizenId, String reporterName) {
         Report report = new Report(
-                request.reporterName(),
+                reporterName,
                 request.description(),
                 request.wasteCategory(),
                 request.latitude(),
                 request.longitude(),
                 request.address()
         );
+        report.setCitizenId(citizenId);
 
         Report savedReport = reportRepository.save(report);
 
@@ -72,6 +74,19 @@ public class ReportService {
 
     public Page<Report> findAll(Pageable pageable) {
         return reportRepository.findAll(pageable);
+    }
+
+    public Page<Report> findByCitizen(UUID citizenId, Pageable pageable) {
+        return reportRepository.findByCitizenIdOrderByCreatedAtDesc(citizenId, pageable);
+    }
+
+    /** 404 (not 403) when the report belongs to someone else, so citizens cannot probe other people's report ids. */
+    public Report findOwnedBy(UUID id, UUID citizenId) {
+        return reportRepository.findByIdAndCitizenId(id, citizenId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Report not found: " + id
+                ));
     }
 
     public Report findById(UUID id) {

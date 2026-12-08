@@ -13,6 +13,8 @@ wait_for_url "$MUNICIPAL/actuator/health" "municipal-service"
 wait_for_url "$COLLECTION_ACTUATOR/actuator/health" "collection-service"
 wait_for_url "$REPORT_ACTUATOR/actuator/health" "report-service"
 wait_for_url "$GATEWAY/actuator/health" "api-gateway"
+citizen_signup "$CITIZEN_JAR"; pass "citizen signed in"
+agent_login; pass "agent signed in"
 
 echo "== A. municipal-service goes down and comes back"
 RECORD="$(uuid)"; REPORT="$(uuid)"
@@ -39,7 +41,7 @@ assert_contains "$(curl -fsS "$COLLECTION_ACTUATOR/actuator/health")" '"status":
 transmission_fallback() {  # id -> PENDING_TRANSMISSION once ALL retries failed, "" while the first attempts are still running
   # RecordTransmitter sets PENDING_TRANSMISSION before the first attempt and fills transmissionError only when the
   # retries are exhausted, so the status alone would match while attempt 1 is still in flight.
-  curl -fsS "$API/reports/$1" | jq -r 'if .transmissionStatus == "PENDING_TRANSMISSION" and ((.transmissionError // "") | length) > 0 then "PENDING_TRANSMISSION" else "" end'
+  as_agent -fsS "$AGENT_API/reports/$1" | jq -r 'if .transmissionStatus == "PENDING_TRANSMISSION" and ((.transmissionError // "") | length) > 0 then "PENDING_TRANSMISSION" else "" end'
 }
 
 retry_validate() {  # id -> status after another attempt (the agent clicks "Validate & plan" again)
@@ -88,11 +90,11 @@ assert_contains "$DUP" "$D_REF" "with the same reference"
 echo "== E. report-service goes down and comes back"
 $COMPOSE stop report-service >/dev/null
 pass "report-service stopped"
-CODE="$(http_code --max-time 10 "$API/reports")"
+CODE="$(http_code -b "$AGENT_JAR" --max-time 10 "$AGENT_API/reports")"
 [[ "$CODE" =~ ^5 ]] && pass "the gateway answers $CODE while report-service is down" || fail "expected a 5xx from the gateway, got $CODE"
 $COMPOSE start report-service >/dev/null
 wait_for_url "$REPORT_ACTUATOR/actuator/health" "report-service"
-wait_until "the gateway serves reports again" "200" 90 http_code "$API/reports"
+wait_until "the gateway serves reports again (sessions survive the restart)" "200" 90 http_code -b "$AGENT_JAR" "$AGENT_API/reports"
 assert_eq "$(report_field "$C_ID" status)" "RESOLVED" "reports survived the restart (PostgreSQL)"
 assert_eq "$(report_field "$C_ID" collectionId)" "$C_COLLECTION" "with their collection id"
 

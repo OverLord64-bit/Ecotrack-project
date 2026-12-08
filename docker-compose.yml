@@ -84,6 +84,10 @@ services:
       COLLECTION_GRPC_PORT: "9090"
       MUNICIPAL_SOAP_URI: http://municipal-service:8083/ws
       PHOTO_DIR: /data/photos
+      # First agent account (agents cannot sign up from the web). Demo defaults: change them in .env.
+      AGENT_USERNAME: ${AGENT_USERNAME:-agent}
+      AGENT_PASSWORD: ${AGENT_PASSWORD:-change-me-agent}
+      AGENT_FULL_NAME: ${AGENT_FULL_NAME:-Agent de démonstration}
     volumes:
       - photos:/data/photos
     depends_on:

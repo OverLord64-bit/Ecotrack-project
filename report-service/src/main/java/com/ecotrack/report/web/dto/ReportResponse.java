@@ -8,6 +8,7 @@ import com.ecotrack.report.domain.WasteCategory;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Agent view of a report: every workflow detail. Never returned by the citizen API. */
 public record ReportResponse(
     UUID id,
     String reporterName,
@@ -38,7 +39,7 @@ public record ReportResponse(
             report.getAddress(),
             report.getStatus(),
             report.getCollectionId(),
-            report.getPhotoUrl(),
+            hasPhoto(report) ? "/api/v1/agent/reports/" + report.getId() + "/photo" : null,
             report.getTransmissionStatus(),
             report.getTransmissionReference(),
             report.getTransmissionAttempts(),
@@ -47,5 +48,9 @@ public record ReportResponse(
             report.getCreatedAt(),
             report.getUpdatedAt()
         );
+    }
+
+    private static boolean hasPhoto(Report report) {
+        return report.getPhotoUrl() != null && !report.getPhotoUrl().isBlank();
     }
 }
